@@ -354,8 +354,23 @@ abstract class Adapter implements AdapterInterface
 
         $this->reinitializing = true;
         $this->save($tmpFile, $format);
+
+        // a failed save (full disk, unwritable temp dir) leaves no usable file: keep the current resource and fail with
+        // a catchable exception instead of a TypeError on a `false` resource in the next transformation
+        if (!is_file($tmpFile) || !filesize($tmpFile)) {
+            $this->reinitializing = false;
+
+            throw new \RuntimeException(sprintf('Unable to reinitialize the image, the temporary file %s was not written.', $tmpFile));
+        }
+
         $this->destroy();
-        $this->load($tmpFile);
+
+        if (!$this->load($tmpFile)) {
+            $this->reinitializing = false;
+
+            throw new \RuntimeException(sprintf('Unable to reinitialize the image from the temporary file %s.', $tmpFile));
+        }
+
         $this->reinitializing = false;
 
         $this->modified = false;
