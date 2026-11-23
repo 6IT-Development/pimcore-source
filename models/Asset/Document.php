@@ -37,7 +37,7 @@ class Document extends Model\Asset
 
     private const int PDF_SCAN_MAX_OBJECT_STREAM_SIZE = 16777216;
 
-    protected string $type = 'document';
+    protected string $type = self::TYPE_DOCUMENT;
 
     protected function update(array $params = []): void
     {

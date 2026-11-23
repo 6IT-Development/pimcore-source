@@ -3435,3 +3435,18 @@ this branch: `AbstractObject::withUnpublished(callable $callback): mixed` stores
 off, returns the callback result and restores the state in a `finally` block. Every DataObject class inherits it
 (`News::withUnpublished(fn () => News::getBySlug($slug, 1))`). It is the first of the scoped helpers planned in I-77; the
 `Document` counterpart and the other flags (`withInheritedValues()`, `withoutDirtyDetection()`) are still open there.
+
+### [x] I-209 – `Asset::TYPE_*` / `Element\Service::ELEMENT_TYPE_*` constants and the `ApplicationLoggerAware` trait
+
+**Files:** `models/Asset.php`, `models/Asset/*.php`, `models/Element/Service.php`,
+`bundles/ApplicationLoggerBundle/src/ApplicationLoggerAware.php`
+
+- Callers compared the asset type and element type strings (`'image'`, `'asset'`, ...) by hand, and a project kept its
+  own copy of a logging helper trait that resolved the component name with a project-level function.
+
+**Done:** added in the boutique fork line `release/2.1` by `2a84d5f1ce` (`six-it/pimcore-source` v2.1.14), merged into
+this branch: `Asset::TYPE_ARCHIVE|AUDIO|DOCUMENT|FOLDER|IMAGE|TEXT|UNKNOWN|VIDEO` and the `Element\Service::ELEMENT_TYPE_*`
+constants name the literals (values unchanged; the asset subclasses, `Asset` and `Element\Service` use them).
+`ApplicationLoggerAware` gives a service `log*()` helpers (level methods, `logException()`, `logCaughtException()`) on top
+of an `ApplicationLogger` injected with `#[Required]`; the component defaults to the short class name. The remaining
+string literals of those types elsewhere in the code base are not converted.

@@ -2052,3 +2052,26 @@ a crawler requesting a webp thumbnail of an 8-bit PNG).
 **Done:** fixed in the boutique fork line `release/2.1` by `9eca082d8f` (`six-it/pimcore-source` v2.1.12), merged into
 this branch: `save()` calls `imagepalettetotruecolor()` before writing webp / avif when the image is not true color.
 Other images behave as before (the transparency of the palette is kept).
+
+---
+
+## [x] B-355 – `Image\Adapter::reinitializeImage()`: a failed temporary file leaves a `false` resource and the next transformation throws a `TypeError`
+
+Scope 5, found in the boutique's Sentry (`TypeError: imagecopy(): Argument #2 ($src_image) must be of type GdImage, false
+given`, `GD::frame()` of the `seiko_productList` thumbnail, request `GET .../image-thumb__.../SSH155J1_3.<hash>.png`).
+
+**File:** `lib/Image/Adapter.php:345-362`
+
+- Every modifying method starts with `preModify()`; when the image was already modified, `reinitializeImage()` saves it
+  to a temporary PNG, destroys the resource and loads the file again. It checked neither the save nor the result of
+  `load()`. If the temporary file is not written (full disk, unwritable temp directory) or cannot be decoded, the
+  adapter keeps `false` as its resource and the next call (`imagecopy()`, `imagecopyresampled()`, ...) throws a
+  `TypeError`. `Thumbnail::generate()` only catches `Exception`, so the error escapes as an unhandled 500 instead of being
+  logged as a failed thumbnail.
+- The source image itself is fine; the thumbnail generates normally when the temp file is written. The trigger on the
+  production server is not identified.
+
+**Done:** fixed in the boutique fork line `release/2.1` by `52518d1f78` (`six-it/pimcore-source` v2.1.15), merged into
+this branch: `reinitializeImage()` throws a `RuntimeException` when the temporary file is missing or empty and when
+`load()` fails (`reinitializing` is reset first), which `Thumbnail::generate()` catches and logs. A working reinitialize
+behaves as before.
