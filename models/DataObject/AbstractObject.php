@@ -471,37 +471,53 @@ abstract class AbstractObject extends Model\Element\AbstractElement
     {
         $this->dispatchEvent(new DataObjectEvent($this), DataObjectEvents::PRE_DELETE);
 
-        $this->beginTransaction();
+        // like save(): a deadlock rolls the transaction back, so it is restarted $maxRetries times
+        $maxRetries = 5;
+        for ($retries = 0; $retries < $maxRetries; $retries++) {
+            $this->beginTransaction();
 
-        try {
-            $this->doDelete();
-            $this->getDao()->delete();
-
-            $this->commit();
-
-            //clear parent data from registry
-            $parentCacheKey = self::getCacheKey($this->getParentId());
-            if (RuntimeCache::isRegistered($parentCacheKey)) {
-                $parent = RuntimeCache::get($parentCacheKey);
-                if ($parent instanceof self) {
-                    $parent->setChildren(null);
-                }
-            }
-        } catch (Exception $e) {
             try {
-                $this->rollBack();
-            } catch (Exception $er) {
-                // PDO adapter throws exceptions if rollback fails
-                Logger::info((string)$er);
+                $this->doDelete();
+                $this->getDao()->delete();
+
+                $this->commit();
+
+                //clear parent data from registry
+                $parentCacheKey = self::getCacheKey($this->getParentId());
+                if (RuntimeCache::isRegistered($parentCacheKey)) {
+                    $parent = RuntimeCache::get($parentCacheKey);
+                    if ($parent instanceof self) {
+                        $parent->setChildren(null);
+                    }
+                }
+
+                break;
+            } catch (Exception $e) {
+                try {
+                    $this->rollBack();
+                } catch (Exception $er) {
+                    // PDO adapter throws exceptions if rollback fails
+                    Logger::info((string)$er);
+                }
+
+                if ($e instanceof RetryableException && $retries < ($maxRetries - 1)) {
+                    $run = $retries + 1;
+                    $waitTime = random_int(1, 5) * 100000; // microseconds
+                    Logger::warn('Unable to finish the delete transaction (' . $run . ". run) because of the following reason '" . $e->getMessage() . "'. --> Retrying in " . $waitTime . ' microseconds ... (' . ($run + 1) . ' of ' . $maxRetries . ')');
+
+                    usleep($waitTime);
+
+                    continue;
+                }
+
+                $failureEvent = new DataObjectEvent($this);
+                $failureEvent->setArgument('exception', $e);
+                $this->dispatchEvent($failureEvent, DataObjectEvents::POST_DELETE_FAILURE);
+
+                Logger::crit((string)$e);
+
+                throw $e;
             }
-
-            $failureEvent = new DataObjectEvent($this);
-            $failureEvent->setArgument('exception', $e);
-            $this->dispatchEvent($failureEvent, DataObjectEvents::POST_DELETE_FAILURE);
-
-            Logger::crit((string)$e);
-
-            throw $e;
         }
 
         // empty object cache

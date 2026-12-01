@@ -15,6 +15,7 @@
 
 namespace Pimcore\Model\Dependency;
 
+use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Exception;
 use Pimcore;
@@ -197,6 +198,10 @@ class Dao extends Model\Dao\AbstractDao
             }
 
             Helper::selectAndDeleteWhere($this->db, 'dependencies', 'id', Helper::quoteInto($this->db, 'sourceid = ?', $id) . ' AND  ' . Helper::quoteInto($this->db, 'sourcetype = ?', $type));
+        } catch (RetryableException $e) {
+            // a deadlock has already rolled the surrounding transaction back on the server: swallowing it lets the caller
+            // carry on outside the transaction (and fail at the commit), so the caller has to retry the whole transaction
+            throw $e;
         } catch (Exception $e) {
             Logger::error((string)$e);
         }
