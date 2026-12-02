@@ -473,6 +473,10 @@ abstract class AbstractObject extends Model\Element\AbstractElement
 
         // like save(): a deadlock rolls the transaction back, so it is restarted $maxRetries times
         $maxRetries = 5;
+        // a deadlock rolls the whole transaction back on the server; inside a caller's transaction a restart here would
+        // write outside of any transaction (the caller could no longer roll it back), so only a transaction started here
+        // is restarted, otherwise the exception goes to the caller
+        $ownsTransaction = !$this->getDao()->db->isTransactionActive();
         for ($retries = 0; $retries < $maxRetries; $retries++) {
             $this->beginTransaction();
 
@@ -500,7 +504,7 @@ abstract class AbstractObject extends Model\Element\AbstractElement
                     Logger::info((string)$er);
                 }
 
-                if ($e instanceof RetryableException && $retries < ($maxRetries - 1)) {
+                if ($e instanceof RetryableException && $ownsTransaction && $retries < ($maxRetries - 1)) {
                     $run = $retries + 1;
                     $waitTime = random_int(1, 5) * 100000; // microseconds
                     Logger::warn('Unable to finish the delete transaction (' . $run . ". run) because of the following reason '" . $e->getMessage() . "'. --> Retrying in " . $waitTime . ' microseconds ... (' . ($run + 1) . ' of ' . $maxRetries . ')');
@@ -553,6 +557,10 @@ abstract class AbstractObject extends Model\Element\AbstractElement
             // if a transaction fails it gets restarted $maxRetries times, then the exception is thrown out
             // this is especially useful to avoid problems with deadlocks in multi-threaded environments (forked workers, ...)
             $maxRetries = 5;
+            // a deadlock rolls the whole transaction back on the server; inside a caller's transaction a restart here would
+            // write outside of any transaction (the caller could no longer roll it back), so only a transaction started here
+            // is restarted, otherwise the exception goes to the caller
+            $ownsTransaction = !$this->getDao()->db->isTransactionActive();
             for ($retries = 0; $retries < $maxRetries; $retries++) {
                 // be sure that unpublished objects in relations are saved also in frontend mode, eg. in importers, ...
                 $hideUnpublishedBackup = self::getHideUnpublished();
@@ -609,7 +617,7 @@ abstract class AbstractObject extends Model\Element\AbstractElement
 
                     if ($e instanceof RetryableException) {
                         // we try to start the transaction $maxRetries times again (deadlocks, ...)
-                        if ($retries < ($maxRetries - 1)) {
+                        if ($ownsTransaction && $retries < ($maxRetries - 1)) {
                             $run = $retries + 1;
                             $waitTime = random_int(1, 5) * 100000; // microseconds
                             Logger::warn('Unable to finish transaction (' . $run . ". run) because of the following reason '" . $e->getMessage() . "'. --> Retrying in " . $waitTime . ' microseconds ... (' . ($run + 1) . ' of ' . $maxRetries . ')');

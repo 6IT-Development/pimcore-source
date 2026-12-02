@@ -532,6 +532,10 @@ class Asset extends Element\AbstractElement
             // if a transaction fails it gets restarted $maxRetries times, then the exception is thrown out
             // especially useful to avoid problems with deadlocks in multi-threaded environments (forked workers, ...)
             $maxRetries = 5;
+            // a deadlock rolls the whole transaction back on the server; inside a caller's transaction a restart here would
+            // write outside of any transaction (the caller could no longer roll it back), so only a transaction started here
+            // is restarted, otherwise the exception goes to the caller
+            $ownsTransaction = !$this->getDao()->db->isTransactionActive();
             for ($retries = 0; $retries < $maxRetries; $retries++) {
                 $this->beginTransaction();
 
@@ -592,7 +596,7 @@ class Asset extends Element\AbstractElement
                     }
 
                     // we try to start the transaction $maxRetries times again (deadlocks, ...)
-                    if ($e instanceof DeadlockException && $retries < ($maxRetries - 1)) {
+                    if ($e instanceof DeadlockException && $ownsTransaction && $retries < ($maxRetries - 1)) {
                         $run = $retries + 1;
                         $waitTime = rand(1, 5) * 100000; // microseconds
                         Logger::warn('Unable to finish transaction (' . $run . ". run) because of the following reason '" . $e->getMessage() . "'. --> Retrying in " . $waitTime . ' microseconds ... (' . ($run + 1) . ' of ' . $maxRetries . ')');
